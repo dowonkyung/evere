@@ -102,30 +102,35 @@ function makeIconButton(label, iconName) {
     control.setAttribute('tabindex', '0');
     control.setAttribute('aria-label', label);
     control.setAttribute('title', label);
-    const icon = document.createElement('img');
-    icon.setAttribute('src', './icons/' + iconName + '.png');
-    icon.setAttribute('alt', '');
-    icon.setAttribute('aria-hidden', 'true');
-    control.appendChild(icon);
-    iconControls.set(control, { icon, iconName });
+    iconControls.set(control, { iconName, disabled: null });
     return control;
 }
 
 function setButtonDisabled(control, disabled) {
-    if (control.getAttribute('aria-disabled') === String(disabled)) return;
-    if (control.tagName.toUpperCase() === 'BUTTON') control.disabled = disabled;
     const iconControl = iconControls.get(control);
     if (iconControl) {
+        if (iconControl.disabled === disabled) return;
         const suffix = disabled ? '-disabled.png' : '.png';
-        iconControl.icon.setAttribute('src', './icons/' + iconControl.iconName + suffix);
+        const icon = document.createElement('img');
+        icon.setAttribute('src', './icons/' + iconControl.iconName + suffix);
+        icon.setAttribute('alt', '');
+        icon.setAttribute('aria-hidden', 'true');
+        if (iconControl.icon) control.removeChild(iconControl.icon);
+        control.appendChild(icon);
+        iconControl.icon = icon;
+        iconControl.disabled = disabled;
+    } else if (control.getAttribute('aria-disabled') === String(disabled)) {
+        return;
     }
+    if (control.tagName.toUpperCase() === 'BUTTON') control.disabled = disabled;
     control.setAttribute('aria-disabled', String(disabled));
     control.setAttribute('tabindex', disabled ? '-1' : '0');
 }
 
 function bindButton(control, activate) {
     const run = event => {
-        if (control.getAttribute('aria-disabled') !== 'true') void activate(event);
+        const disabled = iconControls.get(control)?.disabled ?? (control.getAttribute('aria-disabled') === 'true');
+        if (!disabled) void activate(event);
     };
     control.addEventListener('click', run);
     if (control.tagName.toUpperCase() === 'BUTTON') return;
@@ -272,7 +277,7 @@ async function openPage(row) {
             state.manualSavePending = false;
             state.localRevision++;
             setTimeout(() => {
-                if (state.doc.isValid && !state.closeRequested) void enqueue(state).catch(reportSyncFailure);
+                if (canUploadPage(state)) void enqueue(state).catch(reportSyncFailure);
             }, 200);
         });
         doc.addEventListener('afterLinksChanged', () => scheduleEmbedding(state));
@@ -456,7 +461,6 @@ function enqueue(state) {
         return Promise.reject(new Error('웹 동기화에는 문서를 연 뉴스룸 계정이 필요합니다.'));
     }
     state.pending++;
-    refreshRowControls();
     const operation = state.queue.then(async () => {
         const { bytes, jpeg, revision, history } = await captureSnapshot(state);
         await sync(state, bytes, jpeg);
@@ -470,6 +474,7 @@ function enqueue(state) {
         report(pageLabel(state.row) + ' 웹 동기화 완료 · 버전 ' + revision);
     });
     state.queue = operation.catch(() => {});
+    refreshRowControls();
     return operation;
 }
 
