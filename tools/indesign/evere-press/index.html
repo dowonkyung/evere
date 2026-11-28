@@ -19,10 +19,11 @@ input, select { margin-bottom: 7px; color: inherit; }
 .press-row > span:first-child { flex: 0 0 27px; }
 .press-row > span:nth-child(2) { flex: 0 0 68px; }
 .press-row > span:nth-child(3) { flex: 1 1 auto; margin-right: 4px; overflow: hidden; text-overflow: ellipsis; }
-.press-row > span:last-child { display: flex; flex: 0 0 145px; justify-content: flex-end; align-items: center; }
+.press-row-actions, .press-columns > span:last-child { display: flex; flex: 0 0 143px; justify-content: flex-end; align-items: center; }
 .press-row .press-button, .press-panel-actions .press-button { padding: 2px 6px; margin: 0 4px 3px 0; min-height: 21px; }
+button.press-button { appearance: none; background: transparent; }
 .press-row .press-button { flex: 0 0 41px; width: 41px; min-width: 0; }
-.press-row .press-button + .press-button { flex-basis: 46px; width: 46px; }
+.press-row .press-button:nth-child(2) { flex-basis: 46px; width: 46px; }
 .press-columns > span:last-child { justify-content: flex-start; }
 .press-columns { font-weight: 700; }
 .press-panel-actions { display: flex; flex-wrap: wrap; margin-top: 8px; }

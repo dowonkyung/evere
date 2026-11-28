@@ -10,6 +10,8 @@ let expiresAt = 0;
 let refreshPending;
 let pages = [];
 const documents = new Map();
+const openingPages = new Set();
+const pageKey = row => row.issue + ':' + row.page;
 
 function report(message) { get('status').textContent = message; }
 
@@ -91,7 +93,8 @@ async function changeWork(row, action, lease = null) {
 }
 
 function makeButton(label) {
-    const control = document.createElement('div');
+    const control = document.createElement('button');
+    control.setAttribute('type', 'button');
     control.className = 'press-button';
     control.setAttribute('role','button');
     control.setAttribute('tabindex','0');
@@ -100,6 +103,7 @@ function makeButton(label) {
 }
 
 function setButtonDisabled(control, disabled) {
+    if (control.tagName.toUpperCase() === 'BUTTON') control.disabled = disabled;
     control.setAttribute('aria-disabled', String(disabled));
     control.setAttribute('tabindex', disabled ? '-1' : '0');
 }
@@ -109,6 +113,7 @@ function bindButton(control, activate) {
         if (control.getAttribute('aria-disabled') !== 'true') void activate(event);
     };
     control.addEventListener('click', run);
+    if (control.tagName.toUpperCase() === 'BUTTON') return;
     control.addEventListener('keydown', event => {
         if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat) return;
         event.preventDefault();
@@ -125,7 +130,9 @@ function renderRows() {
     const container = get('page-rows');
     container.innerHTML = '';
     for (const row of pages) {
-        const work = row.evere_press_work;
+        const relation = row.evere_press_work;
+        const work = Array.isArray(relation) ? relation[0] : relation;
+        const currentDocument = openDocument(row);
         const editing = work?.expires_at && Date.parse(work.expires_at) > Date.now();
         const finalized = Boolean(work?.finalized_at);
         const line = document.createElement('div');
@@ -142,17 +149,30 @@ function renderRows() {
             cell.setAttribute('title', label === updated && timestamp ? timestamp : label);
             line.appendChild(cell);
         }
-        const actions = document.createElement('span');
+        const actions = document.createElement('div');
+        actions.className = 'press-row-actions';
         actions.setAttribute('role','cell');
         const open = makeButton('열기');
-        setButtonDisabled(open, editing || finalized);
+        setButtonDisabled(open, finalized || openingPages.has(pageKey(row)) || (editing && !currentDocument));
         bindButton(open, action(async () => {
+            const existing = openDocument(row);
+            if (existing) {
+                app.activeDocument = existing.doc;
+                return;
+            }
+            const key = pageKey(row);
+            if (openingPages.has(key)) return;
+            openingPages.add(key);
             setButtonDisabled(open, true);
             try { await openPage(row); }
-            finally { await loadPages(activeIssue()); }
+            finally {
+                openingPages.delete(key);
+                renderRows();
+                await loadPages(activeIssue()).catch(error => report(error.message));
+            }
         }));
         const push = makeButton('업로드');
-        setButtonDisabled(push, finalized || !openDocument(row));
+        setButtonDisabled(push, finalized || !currentDocument);
         bindButton(push, action(async () => {
             const state = openDocument(row);
             if (!state) throw new Error('이 면을 먼저 열어 주세요.');
@@ -475,11 +495,34 @@ function pageLabel(row) {
 let layoutMenu;
 let pageMenuActions = [];
 
+function findPanelAction(menu, label) {
+    if (!menu?.isValid) return;
+    const item = resolveItem(menu.menuItems, [label]);
+    if (item) return item.associatedMenuAction;
+    for (let index = 0; index < menu.submenus.length; index++) {
+        const action = findPanelAction(menu.submenus.item(index), label);
+        if (action) return action;
+    }
+}
+
 function openPressPanel() {
+    const panelLabel = '이브레 디지털조판시스템';
+    const mainMenu = resolveItem(app.menus, ['Main', '$ID/Main']);
+    const pluginsMenu = mainMenu && resolveItem(mainMenu.submenus, ['$ID/Plugins', 'Plugins', '플러그인']);
+    let nativeAction;
+    try { nativeAction = findPanelAction(pluginsMenu, panelLabel); }
+    catch (error) { console.warn('플러그인 메뉴 탐색 실패', error); }
+    const menuAction = nativeAction ?? resolveItem(app.menuActions, [panelLabel]);
+    if (menuAction?.isValid && menuAction.enabled) {
+        try {
+            if (!menuAction.checked) menuAction.invoke();
+            return;
+        } catch (error) { console.warn('조판 패널 메뉴 실행 실패', error); }
+    }
     const plugins = pluginManager?.plugins ?? pluginManager?.getPlugins?.() ?? [];
     const plugin = Array.from(plugins).find(item => item.id === 'kr.evere.press');
     if (typeof plugin?.showPanel !== 'function') {
-        report('인디자인의 플러그인 메뉴에서 이브레 디지털조판시스템을 열어 주세요.');
+        report('조판 패널을 여는 InDesign 명령을 찾지 못했습니다.');
         return;
     }
     Promise.resolve(plugin.showPanel('everePress')).catch(error => report(error.message));
@@ -526,14 +569,17 @@ function installLayoutMenu() {
     if (!mainMenu) throw new Error('InDesign 기본 메뉴를 찾지 못했습니다.');
     const menus = mainMenu.submenus;
     const fileMenu = resolveItem(menus, ['$ID/&File', '$ID/File', '파일', 'File', '&File']);
-    layoutMenu = resolveItem(menus, ['조판']);
+    const menuTitle = '조판(&J)';
+    const previousMenu = resolveItem(menus, ['조판']);
+    if (previousMenu) previousMenu.remove();
+    layoutMenu = resolveItem(menus, [menuTitle, '조판(J)']);
     if (!layoutMenu) {
         try {
             layoutMenu = fileMenu
-                ? menus.add('조판', LocationOptions.BEFORE, fileMenu)
-                : menus.add('조판', LocationOptions.AT_BEGINNING);
+                ? menus.add(menuTitle, LocationOptions.BEFORE, fileMenu)
+                : menus.add(menuTitle, LocationOptions.AT_BEGINNING);
         } catch {
-            layoutMenu = menus.add('조판', LocationOptions.AT_BEGINNING);
+            layoutMenu = menus.add(menuTitle, LocationOptions.AT_BEGINNING);
         }
     }
     const existing = resolveItem(layoutMenu.menuItems, ['패널 열기']);
