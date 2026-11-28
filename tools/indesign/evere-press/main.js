@@ -587,9 +587,10 @@ function installLayoutMenu() {
             layoutMenu = menus.add(menuTitle, LocationOptions.AT_BEGINNING);
         }
     }
-    const existing = resolveItem(layoutMenu.menuItems, ['패널 열기']);
+    const openPanelTitle = '이브레 디지털조판시스템 패널 열기(&O)';
+    const existing = resolveItem(layoutMenu.menuItems, [openPanelTitle, '이브레 디지털조판시스템 패널 열기(O)', '패널 열기']);
     if (existing) existing.remove();
-    addLayoutMenuAction('패널 열기', openPressPanel);
+    addLayoutMenuAction(openPanelTitle, openPressPanel);
     refreshOpenPagesMenu();
 }
 
