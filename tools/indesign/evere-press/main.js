@@ -430,8 +430,6 @@ async function captureSnapshot(state) {
             state.savingLocally = true;
             try {
                 state.doc.saveACopy(source);
-                exportPreview(state.doc, preview);
-                // Save the working file after export so host-side export changes do not leave it dirty.
                 if (state.doc.modified) {
                     state.doc.save();
                     state.localRevision++;
@@ -444,6 +442,15 @@ async function captureSnapshot(state) {
                 state.savingLocally = false;
             }
         });
+        // Export from the exact INDD being uploaded, without changing the editor's open document.
+        const previewDocument = await retryOnOpenTransaction(() => app.open(source, false));
+        try {
+            await retryOnOpenTransaction(() => exportPreview(previewDocument, preview));
+        } finally {
+            await retryOnOpenTransaction(() => {
+                if (previewDocument.isValid) previewDocument.close(SaveOptions.NO);
+            });
+        }
         const [bytes, jpeg] = await Promise.all([source, preview].map(file => file.read({format:storage.formats.binary})));
         return { bytes, jpeg, ...snapshot };
     } finally {
