@@ -9,7 +9,6 @@ let session;
 let expiresAt = 0;
 let refreshPending;
 let pages = [];
-const rowControls = [];
 const documents = new Map();
 const openingPages = new Set();
 const pageKey = row => row.issue + ':' + row.page;
@@ -146,22 +145,9 @@ function openDocument(row) {
         && state.row.issue === row.issue && state.row.page === row.page);
 }
 
-function refreshRowControls() {
-    for (const { row, work, open, push, close } of rowControls) {
-        const state = openDocument(row);
-        const finalized = Boolean(work?.finalized_at);
-        const editing = Date.parse(work?.expires_at) > Date.now();
-        setButtonDisabled(open, finalized || openingPages.has(pageKey(row)) || (editing && !state));
-        setButtonDisabled(push, finalized || !state || !canUploadPage(state));
-        setButtonDisabled(close, !state || !canClosePage(state));
-        close.setAttribute('title', state && hasUnuploadedChanges(state) ? '업로드 후 닫을 수 있습니다' : '닫기');
-    }
-}
-
 function renderRows() {
     const container = get('page-rows');
     container.innerHTML = '';
-    rowControls.length = 0;
     for (const row of pages) {
         const relation = row.evere_press_work;
         const work = Array.isArray(relation) ? relation[0] : relation;
@@ -185,6 +171,7 @@ function renderRows() {
         actions.className = 'press-row-actions';
         actions.setAttribute('role','cell');
         const open = makeIconButton('열기', 'edit');
+        setButtonDisabled(open, finalized);
         bindButton(open, action(async () => {
             const existing = openDocument(row);
             if (existing) {
@@ -194,7 +181,6 @@ function renderRows() {
             const key = pageKey(row);
             if (openingPages.has(key)) return;
             openingPages.add(key);
-            setButtonDisabled(open, true);
             try { await openPage(row); }
             finally {
                 openingPages.delete(key);
@@ -203,26 +189,19 @@ function renderRows() {
             }
         }));
         const push = makeIconButton('업로드', 'upload');
+        setButtonDisabled(push, finalized);
         bindButton(push, action(async () => {
             const state = openDocument(row);
             if (!state) throw new Error('이 면을 먼저 열어 주세요.');
-            if (!canUploadPage(state)) return;
+            if (state.pending) return;
             report(row.page + '면 업로드 중…');
             await enqueue(state);
         }));
         actions.appendChild(open);
         actions.appendChild(push);
-        const close = makeIconButton('닫기', 'x');
-        bindButton(close, () => {
-            const state = openDocument(row);
-            if (state) requestManagedClose(state.doc.id, state);
-        });
-        rowControls.push({ row, work, open, push, close });
-        actions.appendChild(close);
         line.appendChild(actions);
         container.appendChild(line);
     }
-    refreshRowControls();
 }
 
 async function loadPages(issue) {
@@ -265,8 +244,7 @@ async function openPage(row) {
         await file.write(await readPageSource(row), { format: storage.formats.binary });
         const doc = app.open(file);
         const state = { doc, row, file, folder, owner, lease, queue: Promise.resolve(),
-            localRevision: 0, uploadedRevision: 0, uploadedHistory: null, pending: 0, savingLocally: false, manualSavePending: false,
-            closeRequested: false, embedding: false, embedTimer: null };
+            pending: 0, savingLocally: false, manualSavePending: false, embedding: false, embedTimer: null };
         const id = doc.id;
         documents.set(id,state);
         doc.addEventListener('beforeSave', () => {
@@ -275,9 +253,8 @@ async function openPage(row) {
         doc.addEventListener('afterSave', () => {
             if (!state.manualSavePending || state.savingLocally) return;
             state.manualSavePending = false;
-            state.localRevision++;
             setTimeout(() => {
-                if (canUploadPage(state)) void enqueue(state).catch(reportSyncFailure);
+                if (state.doc.isValid && !state.pending) void enqueue(state).catch(reportSyncFailure);
             }, 200);
         });
         doc.addEventListener('afterLinksChanged', () => scheduleEmbedding(state));
@@ -391,7 +368,7 @@ function embedPlacedAssets(state, strict) {
 }
 
 function scheduleEmbedding(state) {
-    if (state.embedding || state.closeRequested) return;
+    if (state.embedding) return;
     clearTimeout(state.embedTimer);
     state.embedTimer = setTimeout(() => {
         try { embedPlacedAssets(state, false); }
@@ -425,19 +402,12 @@ async function captureSnapshot(state) {
 
         await retryOnOpenTransaction(() => embedPlacedAssets(state, true));
         await new Promise(resolve => setTimeout(resolve, 150));
-        const snapshot = await retryOnOpenTransaction(() => {
+        await retryOnOpenTransaction(() => {
             if (!state.doc.isValid) throw new Error('문서가 이미 닫혔습니다.');
             state.savingLocally = true;
             try {
                 state.doc.saveACopy(source);
-                if (state.doc.modified) {
-                    state.doc.save();
-                    state.localRevision++;
-                }
-                return {
-                    revision: state.localRevision,
-                    history: documentHistory(state.doc),
-                };
+                if (state.doc.modified) state.doc.save();
             } finally {
                 state.savingLocally = false;
             }
@@ -452,7 +422,7 @@ async function captureSnapshot(state) {
             });
         }
         const [bytes, jpeg] = await Promise.all([source, preview].map(file => file.read({format:storage.formats.binary})));
-        return { bytes, jpeg, ...snapshot };
+        return { bytes, jpeg };
     } finally {
         await Promise.all(temp.map(file => file.delete().catch(() => {})));
     }
@@ -468,82 +438,18 @@ function enqueue(state) {
     }
     state.pending++;
     const operation = state.queue.then(async () => {
-        const { bytes, jpeg, revision, history } = await captureSnapshot(state);
+        const { bytes, jpeg } = await captureSnapshot(state);
         await sync(state, bytes, jpeg);
-        state.uploadedRevision = revision;
-        state.uploadedHistory = history;
         return state.row.revision;
     }).finally(() => {
         state.pending--;
     }).then(revision => {
-        // Rebuild the row after committing both the upload and its local state.
-        renderRows();
-        const nextStep = state.doc.isValid
-            ? (canClosePage(state) ? ' · 닫기 가능' : ' · 업로드 이후 변경사항 있음')
-            : '';
-        report(pageLabel(state.row) + ' 웹 동기화 완료 · 버전 ' + revision + nextStep);
+        report(pageLabel(state.row) + ' 웹 동기화 완료 · 버전 ' + revision);
         void loadPages(activeIssue()).catch(() => {});
-    }, error => {
-        refreshRowControls();
-        throw error;
     });
     state.queue = operation.catch(() => {});
-    refreshRowControls();
     return operation;
 }
-
-function documentHistory(doc) {
-    try {
-        const undo = doc.undoHistory;
-        const redo = doc.redoHistory;
-        if (undo == null || redo == null) return null;
-        return JSON.stringify([undo, redo, doc.undoName, doc.redoName]);
-    } catch {
-        return null;
-    }
-}
-
-function hasUnuploadedChanges(state) {
-    if (state.localRevision !== state.uploadedRevision) return true;
-    if (!state.doc.modified) return false;
-    // Compare the uploaded snapshot even if the host sets its modified flag only after export.
-    return state.uploadedHistory === null || state.uploadedHistory !== documentHistory(state.doc);
-}
-
-function canUploadPage(state) {
-    return state.doc.isValid && !state.closeRequested && !state.pending
-        && (state.row.revision === 0 || hasUnuploadedChanges(state));
-}
-
-function canClosePage(state) {
-    return state.doc.isValid && !state.closeRequested && !state.pending && !hasUnuploadedChanges(state);
-}
-
-function requestManagedClose(id, state) {
-    if (!canClosePage(state)) {
-        refreshRowControls();
-        return;
-    }
-    state.closeRequested = true;
-    refreshRowControls();
-    setTimeout(async () => {
-        try {
-            await retryOnOpenTransaction(() => {
-                if (!state.doc.isValid || state.pending || hasUnuploadedChanges(state)) return;
-                state.doc.close(SaveOptions.NO);
-            }, 'InDesign에서 문서 작업이 진행 중입니다. 작업을 마친 뒤 다시 닫아 주세요.');
-            if (!state.doc.isValid) releaseClosedDocument(id, state);
-        } catch (error) {
-            report('면을 닫지 못했습니다. ' + error.message);
-        } finally {
-            state.closeRequested = false;
-            refreshRowControls();
-        }
-    }, 50);
-}
-
-// InDesign does not emit one common event for all document edits.
-setInterval(() => { if (documents.size) refreshRowControls(); }, 350);
 
 function pageLabel(row) {
     return (issues.find(edition => edition.issue === row.issue)?.is_extra ? '호외' : row.issue + '호') + ' ' + row.page + '면';
