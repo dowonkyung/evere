@@ -260,7 +260,7 @@ async function openPage(row) {
         await file.write(await readPageSource(row), { format: storage.formats.binary });
         const doc = app.open(file);
         const state = { doc, row, file, folder, owner, lease, queue: Promise.resolve(),
-            localRevision: 0, uploadedRevision: 0, pending: 0, savingLocally: false, manualSavePending: false,
+            localRevision: 0, uploadedRevision: 0, uploadedHistory: null, pending: 0, savingLocally: false, manualSavePending: false,
             closeRequested: false, embedding: false, embedTimer: null };
         const id = doc.id;
         documents.set(id,state);
@@ -421,7 +421,7 @@ async function captureSnapshot(state) {
 
         await retryOnOpenTransaction(() => embedPlacedAssets(state, true));
         await new Promise(resolve => setTimeout(resolve, 150));
-        const revision = await retryOnOpenTransaction(() => {
+        const snapshot = await retryOnOpenTransaction(() => {
             if (!state.doc.isValid) throw new Error('문서가 이미 닫혔습니다.');
             state.savingLocally = true;
             try {
@@ -432,13 +432,16 @@ async function captureSnapshot(state) {
                     state.doc.save();
                     state.localRevision++;
                 }
-                return state.localRevision;
+                return {
+                    revision: state.localRevision,
+                    history: state.doc.modified ? documentHistory(state.doc) : null,
+                };
             } finally {
                 state.savingLocally = false;
             }
         });
         const [bytes, jpeg] = await Promise.all([source, preview].map(file => file.read({format:storage.formats.binary})));
-        return { bytes, jpeg, revision };
+        return { bytes, jpeg, ...snapshot };
     } finally {
         await Promise.all(temp.map(file => file.delete().catch(() => {})));
     }
@@ -455,9 +458,10 @@ function enqueue(state) {
     state.pending++;
     refreshRowControls();
     const operation = state.queue.then(async () => {
-        const { bytes, jpeg, revision } = await captureSnapshot(state);
+        const { bytes, jpeg, revision, history } = await captureSnapshot(state);
         await sync(state, bytes, jpeg);
         state.uploadedRevision = revision;
+        state.uploadedHistory = history;
         return state.row.revision;
     }).finally(() => {
         state.pending--;
@@ -469,8 +473,22 @@ function enqueue(state) {
     return operation;
 }
 
+function documentHistory(doc) {
+    try {
+        const undo = doc.undoHistory;
+        const redo = doc.redoHistory;
+        if (undo == null || redo == null) return null;
+        return JSON.stringify([undo, redo, doc.undoName, doc.redoName]);
+    } catch {
+        return null;
+    }
+}
+
 function hasUnuploadedChanges(state) {
-    return state.doc.modified || state.localRevision !== state.uploadedRevision;
+    if (state.localRevision !== state.uploadedRevision) return true;
+    if (!state.doc.modified) return false;
+    // Some InDesign builds can retain the modified flag after the working copy is saved.
+    return state.uploadedHistory === null || state.uploadedHistory !== documentHistory(state.doc);
 }
 
 function canUploadPage(state) {
