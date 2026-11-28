@@ -92,13 +92,18 @@ async function changeWork(row, action, lease = null) {
     })).json();
 }
 
-function makeButton(label) {
-    const control = document.createElement('button');
-    control.setAttribute('type', 'button');
-    control.className = 'press-button';
-    control.setAttribute('role','button');
-    control.setAttribute('tabindex','0');
-    control.textContent = label;
+function makeIconButton(label, iconName) {
+    const control = document.createElement('div');
+    control.className = 'press-button press-icon-button';
+    control.setAttribute('role', 'button');
+    control.setAttribute('tabindex', '0');
+    control.setAttribute('aria-label', label);
+    control.setAttribute('title', label);
+    const icon = document.createElement('img');
+    icon.src = 'icons/' + iconName + '.svg';
+    icon.setAttribute('alt', '');
+    icon.setAttribute('aria-hidden', 'true');
+    control.appendChild(icon);
     return control;
 }
 
@@ -152,7 +157,7 @@ function renderRows() {
         const actions = document.createElement('div');
         actions.className = 'press-row-actions';
         actions.setAttribute('role','cell');
-        const open = makeButton('열기');
+        const open = makeIconButton('열기', 'open');
         setButtonDisabled(open, finalized || openingPages.has(pageKey(row)) || (editing && !currentDocument));
         bindButton(open, action(async () => {
             const existing = openDocument(row);
@@ -171,7 +176,7 @@ function renderRows() {
                 await loadPages(activeIssue()).catch(error => report(error.message));
             }
         }));
-        const push = makeButton('업로드');
+        const push = makeIconButton('업로드', 'upload');
         setButtonDisabled(push, finalized || !currentDocument);
         bindButton(push, action(async () => {
             const state = openDocument(row);
@@ -186,7 +191,7 @@ function renderRows() {
         }));
         actions.appendChild(open);
         actions.appendChild(push);
-        const close = makeButton('닫기');
+        const close = makeIconButton('닫기', 'close');
         setButtonDisabled(close, !openDocument(row));
         bindButton(close, () => {
             const state = openDocument(row);
