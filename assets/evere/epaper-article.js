@@ -126,7 +126,7 @@ function closeBoundary(points) {
     return boundary.length <= 64 && orthogonal(boundary) ? boundary : null;
 }
 
-async function renderCrop(page, viewport, points) {
+async function clipCrop(viewport, points, draw) {
     const coordinates = points.map(([x, y]) => [x * viewport.width / 1000, y * viewport.height / 1000]);
     const xs = coordinates.map(point => point[0]);
     const ys = coordinates.map(point => point[1]);
@@ -143,12 +143,34 @@ async function renderCrop(page, viewport, points) {
     });
     context.closePath();
     context.clip();
-    const source = document.createElement('canvas');
-    source.width = canvas.width;
-    source.height = canvas.height;
-    await page.render({ canvasContext: source.getContext('2d'), viewport, transform: [1, 0, 0, 1, -x, -y] }).promise;
-    context.drawImage(source, 0, 0);
+    await draw(context, canvas, x, y);
     return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('이미지 생성 실패')), 'image/png'));
+}
+
+function renderCrop(page, viewport, points) {
+    return clipCrop(viewport, points, async (context, canvas, x, y) => {
+        const source = document.createElement('canvas');
+        source.width = canvas.width;
+        source.height = canvas.height;
+        await page.render({ canvasContext: source.getContext('2d'), viewport, transform: [1, 0, 0, 1, -x, -y] }).promise;
+        context.drawImage(source, 0, 0);
+    });
+}
+
+async function cropPageImage(src, points) {
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.src = src;
+    await image.decode();
+    const render = scale => {
+        const size = { width: image.naturalWidth * scale, height: image.naturalHeight * scale };
+        return clipCrop(size, points, (context, canvas, x, y) => {
+            context.drawImage(image, -x, -y, size.width, size.height);
+        });
+    };
+    const scale = Math.min(1, 8190 / Math.max(image.naturalWidth, image.naturalHeight));
+    const png = await render(scale);
+    return png.size > 25 * 1024 * 1024 ? render(scale * .75) : png;
 }
 
 export function configureArticleViewer(onOpen, onSave, onMove) {
@@ -273,7 +295,7 @@ export function configureArticleViewer(onOpen, onSave, onMove) {
         if (saving) return;
         if (editing) { stopEditing(); return; }
         close(false);
-        editing = sheets.find(sheet => sheet.editable && sheet.pdf);
+        editing = sheets.find(sheet => sheet.editable && sheet.src);
         if (!editing) return;
         editing.overlay.classList.add('is-editing');
         sketch = document.createElementNS(svgNS, 'polyline');
@@ -332,7 +354,7 @@ export function configureArticleViewer(onOpen, onSave, onMove) {
         const printBody = printInput.value.trim() || null;
         const printTitle = titleInput.value.trim() || null;
         saving = picker.disabled = fields.disabled = save.disabled = true;
-        message.textContent = '원본 PDF에서 PNG를 만드는 중입니다.';
+        message.textContent = '지면에서 PNG를 만드는 중입니다.';
         try {
             const prior = sheet.regions.find(entry => entry.article === article);
             const highResolution = prior?.pngPath && /(?:-hi-|\/hi-)/.test(prior.pngPath);
@@ -340,7 +362,9 @@ export function configureArticleViewer(onOpen, onSave, onMove) {
             const bucket = supabase.storage.from('evere-epaper-crops');
             let pngPath = prior?.pngPath;
             if (changed) {
-                const png = await cropRegion(sheet.pdf, sheet.page, boundary);
+                const png = sheet.pdf
+                    ? await cropRegion(sheet.pdf, sheet.page, boundary)
+                    : await cropPageImage(sheet.src, boundary);
                 pngPath = sheet.issue + '/' + sheet.page + '/' + article + '-hi-' + crypto.randomUUID() + '.png';
                 const upload = await bucket.upload(pngPath, png, { contentType: 'image/png' });
                 if (upload.error) throw upload.error;
@@ -578,7 +602,7 @@ export function configureArticleViewer(onOpen, onSave, onMove) {
         hovered = undefined;
         targets.clear();
         contexts = nextSheets;
-        const canEdit = nextSheets.some(sheet => sheet.editable && sheet.src && sheet.pdf);
+        const canEdit = nextSheets.some(sheet => sheet.editable && sheet.src);
         for (const button of toggles) button.hidden = !canEdit;
         if (selection) close(false);
         sheets = [];

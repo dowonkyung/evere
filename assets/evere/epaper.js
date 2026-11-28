@@ -1,4 +1,4 @@
-import { configureArticleViewer, indexPdf } from './epaper-article.js?v=print-page-text-1';
+import { configureArticleViewer, indexPdf } from './epaper-article.js?v=published-image-regions-1';
 import { configurePrintSearch } from './epaper-search.js?v=2';
 import { supabase } from './supabase.js';
 import { setArticleTitle } from './article-label.js';
