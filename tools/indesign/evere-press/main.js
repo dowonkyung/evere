@@ -147,7 +147,7 @@ function refreshRowControls() {
         const finalized = Boolean(work?.finalized_at);
         const editing = Date.parse(work?.expires_at) > Date.now();
         setButtonDisabled(open, finalized || openingPages.has(pageKey(row)) || (editing && !state));
-        setButtonDisabled(push, finalized || !state || state.pending > 0 || state.closeRequested);
+        setButtonDisabled(push, finalized || !state || !canUploadPage(state));
         setButtonDisabled(close, !state || !canClosePage(state));
         close.setAttribute('title', state && hasUnuploadedChanges(state) ? '업로드 후 닫을 수 있습니다' : '닫기');
     }
@@ -201,7 +201,7 @@ function renderRows() {
         bindButton(push, action(async () => {
             const state = openDocument(row);
             if (!state) throw new Error('이 면을 먼저 열어 주세요.');
-            if (state.pending || state.closeRequested) return;
+            if (!canUploadPage(state)) return;
             report(row.page + '면 업로드 중…');
             await enqueue(state);
         }));
@@ -354,7 +354,6 @@ async function sync(state, bytes, jpeg) {
     if (!saved.length) throw new Error('다른 편집자가 먼저 저장했습니다. 로컬 문서를 보관한 뒤 최신 파일을 다시 열어 주세요.');
     state.row = saved[0];
     void loadPages(activeIssue()).catch(() => {});
-    report((issues.find(edition => edition.issue === issue)?.is_extra ? '호외' : issue + '호') + ' ' + page + '면 웹 동기화 완료 · 버전 ' + state.row.revision);
 }
 
 let snapshotNumber = 0;
@@ -459,9 +458,12 @@ function enqueue(state) {
         const { bytes, jpeg, revision } = await captureSnapshot(state);
         await sync(state, bytes, jpeg);
         state.uploadedRevision = revision;
+        return state.row.revision;
     }).finally(() => {
         state.pending--;
         refreshRowControls();
+    }).then(revision => {
+        report(pageLabel(state.row) + ' 웹 동기화 완료 · 버전 ' + revision);
     });
     state.queue = operation.catch(() => {});
     return operation;
@@ -469,6 +471,11 @@ function enqueue(state) {
 
 function hasUnuploadedChanges(state) {
     return state.doc.modified || state.localRevision !== state.uploadedRevision;
+}
+
+function canUploadPage(state) {
+    return state.doc.isValid && !state.closeRequested && !state.pending
+        && (state.row.revision === 0 || hasUnuploadedChanges(state));
 }
 
 function canClosePage(state) {
