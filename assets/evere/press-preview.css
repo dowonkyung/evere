@@ -12,6 +12,8 @@ body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 .proof-sheet { flex: 1; min-height: 0; padding: 14px; overflow: auto; text-align: center; }
 .proof-pages { display: flex; align-items: flex-start; margin-inline: auto; user-select: none; cursor: zoom-in; }
 .proof-pages img { flex: 1; display: block; min-width: 0; width: 0; height: auto; background: #fff; border: 1px solid #c4cfdf; }
+.proof-pages img:first-child:not(:last-child) { border-inline-end: 0; }
+.proof-pages img + img { border-inline-start: 0; }
 .proof-sheet.is-zoomed .proof-pages { cursor: grab; touch-action: none; }
 .proof-sheet.is-dragging .proof-pages { cursor: grabbing; }
 #proof-status { margin: 28px 0; }
