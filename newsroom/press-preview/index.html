@@ -7,18 +7,18 @@
   <title>지면 미리보기 | 이브레 뉴스룸</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
   <link rel="stylesheet" href="/assets/evere/pretendard-hanja.css?v=1">
-  <link rel="stylesheet" href="/assets/evere/press-preview.css?v=zoom-spread-1">
-  <script type="module" src="/assets/evere/press-preview.js?v=zoom-spread-1"></script>
+  <link rel="stylesheet" href="/assets/evere/press-preview.css?v=toolbar-icons-1">
+  <script type="module" src="/assets/evere/press-preview.js?v=toolbar-icons-1"></script>
 </head>
 <body>
   <header class="proof-header">
     <h1 id="proof-title">지면 미리보기</h1>
     <div class="proof-controls">
 
-      <button id="proof-zoom-out" type="button" disabled>축소</button>
-      <button id="proof-zoom-in" type="button" disabled>확대</button>
-      <button id="proof-spread" type="button" aria-pressed="false" disabled>양면 보기</button>
-      <button id="proof-close" type="button">닫기</button>
+      <button id="proof-zoom-out" type="button" aria-label="축소" title="축소" disabled><svg  viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M7 10l6 0"/><path d="M21 21l-6 -6"/></svg></button>
+      <button id="proof-zoom-in" type="button" aria-label="확대" title="확대" disabled><svg  viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M7 10l6 0"/><path d="M10 7l0 6"/><path d="M21 21l-6 -6"/></svg></button>
+      <button id="proof-spread" type="button" aria-label="양면 보기" title="양면 보기" aria-pressed="false" disabled><svg data-view-icon="spread" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 3H5C3.89543 3 3 3.89543 3 5V19C3 20.1046 3.89543 21 5 21H19C20.1046 21 21 20.1046 21 19V5C21 3.89543 20.1046 3 19 3Z"/><path d="M12 3V21"/></svg><svg data-view-icon="single" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.4444 3H6.55556C5.69645 3 5 3.89543 5 5V19C5 20.1046 5.69645 21 6.55556 21H17.4444C18.3036 21 19 20.1046 19 19V5C19 3.89543 18.3036 3 17.4444 3Z"/></svg></button>
+      <button id="proof-close" type="button" aria-label="닫기" title="닫기"><svg  viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button>
     </div>
   </header>
   <main class="proof-sheet" id="proof-sheet">

@@ -135,7 +135,11 @@ async function load() {
             spread = numbers.length === 2;
             pages.replaceChildren(...sheets);
             setTitle(numbers);
-            spreadButton.textContent = spread ? '단면 보기' : '양면 보기';
+            const viewLabel = spread ? '단면 보기' : '양면 보기';
+            spreadButton.setAttribute('aria-label', viewLabel);
+            spreadButton.title = viewLabel;
+            spreadButton.querySelector('[data-view-icon="single"]').toggleAttribute('hidden', !spread);
+            spreadButton.querySelector('[data-view-icon="spread"]').toggleAttribute('hidden', spread);
             spreadButton.setAttribute('aria-pressed', String(spread));
             applyZoom(1);
             viewport.scrollTo(0, 0);
