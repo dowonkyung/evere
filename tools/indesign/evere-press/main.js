@@ -157,7 +157,7 @@ function renderRows() {
         const actions = document.createElement('div');
         actions.className = 'press-row-actions';
         actions.setAttribute('role','cell');
-        const open = makeIconButton('열기', 'open');
+        const open = makeIconButton('열기', 'edit');
         setButtonDisabled(open, finalized || openingPages.has(pageKey(row)) || (editing && !currentDocument));
         bindButton(open, action(async () => {
             const existing = openDocument(row);
@@ -191,7 +191,7 @@ function renderRows() {
         }));
         actions.appendChild(open);
         actions.appendChild(push);
-        const close = makeIconButton('닫기', 'close');
+        const close = makeIconButton('닫기', 'x');
         setButtonDisabled(close, !openDocument(row));
         bindButton(close, () => {
             const state = openDocument(row);
