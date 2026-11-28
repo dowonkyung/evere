@@ -93,6 +93,8 @@ async function changeWork(row, action, lease = null) {
     })).json();
 }
 
+const iconControls = new WeakMap();
+
 function makeIconButton(label, iconName) {
     const control = document.createElement('div');
     control.className = 'press-button press-icon-button';
@@ -105,12 +107,18 @@ function makeIconButton(label, iconName) {
     icon.setAttribute('alt', '');
     icon.setAttribute('aria-hidden', 'true');
     control.appendChild(icon);
+    iconControls.set(control, { icon, iconName });
     return control;
 }
 
 function setButtonDisabled(control, disabled) {
     if (control.getAttribute('aria-disabled') === String(disabled)) return;
     if (control.tagName.toUpperCase() === 'BUTTON') control.disabled = disabled;
+    const iconControl = iconControls.get(control);
+    if (iconControl) {
+        const suffix = disabled ? '-disabled.png' : '.png';
+        iconControl.icon.setAttribute('src', './icons/' + iconControl.iconName + suffix);
+    }
     control.setAttribute('aria-disabled', String(disabled));
     control.setAttribute('tabindex', disabled ? '-1' : '0');
 }
@@ -252,12 +260,16 @@ async function openPage(row) {
         await file.write(await readPageSource(row), { format: storage.formats.binary });
         const doc = app.open(file);
         const state = { doc, row, file, folder, owner, lease, queue: Promise.resolve(),
-            localRevision: 0, uploadedRevision: 0, pending: 0, savingLocally: false,
+            localRevision: 0, uploadedRevision: 0, pending: 0, savingLocally: false, manualSavePending: false,
             closeRequested: false, embedding: false, embedTimer: null };
         const id = doc.id;
         documents.set(id,state);
+        doc.addEventListener('beforeSave', () => {
+            state.manualSavePending = !state.savingLocally;
+        });
         doc.addEventListener('afterSave', () => {
-            if (state.savingLocally) return;
+            if (!state.manualSavePending || state.savingLocally) return;
+            state.manualSavePending = false;
             state.localRevision++;
             setTimeout(() => {
                 if (state.doc.isValid && !state.closeRequested) void enqueue(state).catch(reportSyncFailure);
@@ -388,13 +400,13 @@ function isOpenTransaction(error) {
     return Number(error.number) === 90940 || /open transactions?|열린\s*트랜잭션/i.test(error.message || '');
 }
 
-async function retryOnOpenTransaction(work) {
+async function retryOnOpenTransaction(work, busyMessage = 'InDesign에서 문서 작업이 진행 중입니다. 텍스트 입력이나 열린 대화상자를 마친 뒤 업로드를 다시 눌러 주세요.') {
     for (const delay of [0, 180, 350, 700, 1100]) {
         if (delay) await new Promise(resolve => setTimeout(resolve, delay));
         try { return work(); }
         catch (error) {
             if (!isOpenTransaction(error)) throw error;
-            if (delay === 1100) throw new Error('InDesign에서 문서 작업이 진행 중입니다. 텍스트 입력이나 열린 대화상자를 마친 뒤 업로드를 다시 눌러 주세요.');
+            if (delay === 1100) throw new Error(busyMessage);
         }
     }
 }
@@ -412,18 +424,19 @@ async function captureSnapshot(state) {
         await new Promise(resolve => setTimeout(resolve, 150));
         const revision = await retryOnOpenTransaction(() => {
             if (!state.doc.isValid) throw new Error('문서가 이미 닫혔습니다.');
-            if (state.doc.modified) {
-                state.savingLocally = true;
-                try {
+            state.savingLocally = true;
+            try {
+                state.doc.saveACopy(source);
+                exportPreview(state.doc, preview);
+                // Save the working file after export so host-side export changes do not leave it dirty.
+                if (state.doc.modified) {
                     state.doc.save();
                     state.localRevision++;
-                } finally {
-                    state.savingLocally = false;
                 }
+                return state.localRevision;
+            } finally {
+                state.savingLocally = false;
             }
-            state.doc.saveACopy(source);
-            exportPreview(state.doc, preview);
-            return state.localRevision;
         });
         const [bytes, jpeg] = await Promise.all([source, preview].map(file => file.read({format:storage.formats.binary})));
         return { bytes, jpeg, revision };
@@ -469,10 +482,12 @@ function requestManagedClose(id, state) {
     }
     state.closeRequested = true;
     refreshRowControls();
-    setTimeout(() => {
+    setTimeout(async () => {
         try {
-            if (!state.doc.isValid || state.pending || hasUnuploadedChanges(state)) return;
-            state.doc.close(SaveOptions.NO);
+            await retryOnOpenTransaction(() => {
+                if (!state.doc.isValid || state.pending || hasUnuploadedChanges(state)) return;
+                state.doc.close(SaveOptions.NO);
+            }, 'InDesign에서 문서 작업이 진행 중입니다. 작업을 마친 뒤 다시 닫아 주세요.');
             if (!state.doc.isValid) releaseClosedDocument(id, state);
         } catch (error) {
             report('면을 닫지 못했습니다. ' + error.message);
