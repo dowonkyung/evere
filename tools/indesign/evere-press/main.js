@@ -166,6 +166,13 @@ function renderRows() {
         }));
         actions.appendChild(open);
         actions.appendChild(push);
+        const close = makeButton('닫기');
+        setButtonDisabled(close, !openDocument(row));
+        bindButton(close, () => {
+            const state = openDocument(row);
+            if (state) requestManagedClose(state.doc.id, state);
+        });
+        actions.appendChild(close);
         line.appendChild(actions);
         container.appendChild(line);
     }
@@ -212,16 +219,20 @@ async function openPage(row) {
         const doc = app.open(file);
         const state = { doc, row, file, folder, owner, lease, queue: Promise.resolve(),
             localRevision: 0, uploadedRevision: 0, pending: 0, savingLocally: false,
-            closing: false, closeRequested: false, embedding: false, embedTimer: null };
+            closeRequested: false, embedding: false, embedTimer: null };
         const id = doc.id;
         documents.set(id,state);
         doc.addEventListener('afterSave', () => {
             if (state.savingLocally) return;
             state.localRevision++;
-            void enqueue(state).catch(reportSyncFailure);
+            setTimeout(() => {
+                if (state.doc.isValid && !state.closeRequested) void enqueue(state).catch(reportSyncFailure);
+            }, 200);
         });
         doc.addEventListener('afterLinksChanged', () => scheduleEmbedding(state));
-        doc.addEventListener('beforeClose', event => beforeManagedClose(event, id, state));
+        doc.addEventListener('afterClose', () => {
+            setTimeout(() => { if (!doc.isValid) releaseClosedDocument(id, state); }, 150);
+        });
         refreshOpenPagesMenu();
         report((issues.find(edition => edition.issue === row.issue)?.is_extra ? '호외' : row.issue + '호') + ' ' + row.page + '면을 열었습니다.');
     } catch (error) {
@@ -315,7 +326,8 @@ function embedPlacedAssets(state, strict) {
             try {
                 if ([LinkStatus.LINK_MISSING, LinkStatus.LINK_INACCESSIBLE].includes(link.status)) throw new Error();
                 link.unlink();
-            } catch {
+            } catch (error) {
+                if (isOpenTransaction(error)) throw error;
                 failed.push(link.name);
             }
         }
@@ -330,12 +342,27 @@ function embedPlacedAssets(state, strict) {
 }
 
 function scheduleEmbedding(state) {
-    if (state.embedding || state.closing) return;
+    if (state.embedding || state.closeRequested) return;
     clearTimeout(state.embedTimer);
     state.embedTimer = setTimeout(() => {
         try { embedPlacedAssets(state, false); }
         catch (error) { report(error.message); }
     }, 100);
+}
+
+function isOpenTransaction(error) {
+    return Number(error.number) === 90940 || /open transactions?|열린\s*트랜잭션/i.test(error.message || '');
+}
+
+async function retryOnOpenTransaction(work) {
+    for (const delay of [0, 180, 350, 700, 1100]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+        try { return work(); }
+        catch (error) {
+            if (!isOpenTransaction(error)) throw error;
+            if (delay === 1100) throw new Error('InDesign에서 문서 작업이 진행 중입니다. 텍스트 입력이나 열린 대화상자를 마친 뒤 업로드를 다시 눌러 주세요.');
+        }
+    }
 }
 
 async function captureSnapshot(state) {
@@ -347,19 +374,23 @@ async function captureSnapshot(state) {
         const source = await state.folder.createFile('upload-' + number + '.indd');
         temp.push(source);
 
-        embedPlacedAssets(state, true);
-        if (state.doc.modified) {
-            state.savingLocally = true;
-            try {
-                state.doc.save();
-                state.localRevision++;
-            } finally {
-                state.savingLocally = false;
+        await retryOnOpenTransaction(() => embedPlacedAssets(state, true));
+        await new Promise(resolve => setTimeout(resolve, 150));
+        const revision = await retryOnOpenTransaction(() => {
+            if (!state.doc.isValid) throw new Error('문서가 이미 닫혔습니다.');
+            if (state.doc.modified) {
+                state.savingLocally = true;
+                try {
+                    state.doc.save();
+                    state.localRevision++;
+                } finally {
+                    state.savingLocally = false;
+                }
             }
-        }
-        const revision = state.localRevision;
-        state.doc.saveACopy(source);
-        exportPreview(state.doc, preview);
+            state.doc.saveACopy(source);
+            exportPreview(state.doc, preview);
+            return state.localRevision;
+        });
         const [bytes, jpeg] = await Promise.all([source, preview].map(file => file.read({format:storage.formats.binary})));
         return { bytes, jpeg, revision };
     } finally {
@@ -391,17 +422,12 @@ function hasUnuploadedChanges(state) {
 
 let closeDialogQueue = Promise.resolve();
 
-function beforeManagedClose(event, id, state) {
-    if (state.closing || (!state.pending && !hasUnuploadedChanges(state))) {
-        setTimeout(() => { if (!state.doc.isValid) releaseClosedDocument(id, state); }, 100);
-        return;
-    }
-    event.preventDefault();
+function requestManagedClose(id, state) {
     if (state.closeRequested) return;
     state.closeRequested = true;
     setTimeout(() => {
         closeDialogQueue = closeDialogQueue.then(() => handleManagedClose(id, state)).catch(reportSyncFailure);
-    }, 0);
+    }, 50);
 }
 
 async function handleManagedClose(id, state) {
@@ -417,7 +443,6 @@ async function handleManagedClose(id, state) {
                 return;
             }
         }
-        state.closing = true;
         state.doc.close(SaveOptions.NO);
         if (!state.doc.isValid) releaseClosedDocument(id, state);
     } catch (error) {
@@ -427,7 +452,7 @@ async function handleManagedClose(id, state) {
         get('close-error-dismiss').onclick = () => failure.close();
         try { await failure.uxpShowModal({ title: '조판 업로드', resize: 'none', size: { width: 420, height: 160 } }); } catch {}
     } finally {
-        state.closing = state.closeRequested = false;
+        state.closeRequested = false;
     }
 }
 
@@ -462,7 +487,7 @@ function openPressPanel() {
 
 function addLayoutMenuAction(label, handler) {
     const action = app.scriptMenuActions.add(label);
-    action.addEventListener('onInvoke', handler);
+    action.eventListeners.add('onInvoke', handler);
     const item = layoutMenu.menuItems.add(action);
     return { item, action };
 }
@@ -487,28 +512,34 @@ function refreshOpenPagesMenu() {
     }
 }
 
-function installLayoutMenu() {
-    try {
-        const mainMenu = app.menus.item('$ID/Main');
-        const menus = mainMenu.submenus;
-        const candidates = ['$ID/&File', '$ID/File', '파일', 'File'];
-        let fileMenu = candidates.map(name => menus.item(name)).find(menu => menu.isValid);
-        if (!fileMenu) {
-            for (let index = 0; index < menus.length; index++) {
-                const menu = menus.item(index);
-                if (/^(?:파일|File)(?:\([A-Z]\))?$/i.test(menu.title.replace(/&/g, ''))) {
-                    fileMenu = menu;
-                    break;
-                }
-            }
-        }
-        if (!fileMenu) throw new Error('파일 메뉴 위치를 찾지 못했습니다.');
-        layoutMenu = menus.add('조판', LocationOptions.BEFORE, fileMenu);
-        addLayoutMenuAction('패널 열기', openPressPanel);
-        refreshOpenPagesMenu();
-    } catch (error) {
-        report('상단 조판 메뉴를 등록하지 못했습니다. ' + error.message);
+function resolveItem(collection, names) {
+    for (const name of names) {
+        try {
+            const item = collection.item(name);
+            if (item.isValid) return item;
+        } catch {}
     }
+}
+
+function installLayoutMenu() {
+    const mainMenu = resolveItem(app.menus, ['Main', '$ID/Main']);
+    if (!mainMenu) throw new Error('InDesign 기본 메뉴를 찾지 못했습니다.');
+    const menus = mainMenu.submenus;
+    const fileMenu = resolveItem(menus, ['$ID/&File', '$ID/File', '파일', 'File', '&File']);
+    layoutMenu = resolveItem(menus, ['조판']);
+    if (!layoutMenu) {
+        try {
+            layoutMenu = fileMenu
+                ? menus.add('조판', LocationOptions.BEFORE, fileMenu)
+                : menus.add('조판', LocationOptions.AT_BEGINNING);
+        } catch {
+            layoutMenu = menus.add('조판', LocationOptions.AT_BEGINNING);
+        }
+    }
+    const existing = resolveItem(layoutMenu.menuItems, ['패널 열기']);
+    if (existing) existing.remove();
+    addLayoutMenuAction('패널 열기', openPressPanel);
+    refreshOpenPagesMenu();
 }
 
 function action(work) {
@@ -572,4 +603,7 @@ bindButton(get('logout'), action(async () => {
     report('로그아웃했습니다.');
 }));
 
-installLayoutMenu();
+setTimeout(() => {
+    try { installLayoutMenu(); }
+    catch (error) { console.warn('상단 조판 메뉴 등록 실패', error); }
+}, 100);
