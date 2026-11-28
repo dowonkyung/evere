@@ -358,7 +358,6 @@ async function sync(state, bytes, jpeg) {
     })).json();
     if (!saved.length) throw new Error('다른 편집자가 먼저 저장했습니다. 로컬 문서를 보관한 뒤 최신 파일을 다시 열어 주세요.');
     state.row = saved[0];
-    void loadPages(activeIssue()).catch(() => {});
 }
 
 let snapshotNumber = 0;
@@ -439,7 +438,7 @@ async function captureSnapshot(state) {
                 }
                 return {
                     revision: state.localRevision,
-                    history: state.doc.modified ? documentHistory(state.doc) : null,
+                    history: documentHistory(state.doc),
                 };
             } finally {
                 state.savingLocally = false;
@@ -469,9 +468,17 @@ function enqueue(state) {
         return state.row.revision;
     }).finally(() => {
         state.pending--;
-        refreshRowControls();
     }).then(revision => {
-        report(pageLabel(state.row) + ' 웹 동기화 완료 · 버전 ' + revision);
+        // Rebuild the row after committing both the upload and its local state.
+        renderRows();
+        const nextStep = state.doc.isValid
+            ? (canClosePage(state) ? ' · 닫기 가능' : ' · 업로드 이후 변경사항 있음')
+            : '';
+        report(pageLabel(state.row) + ' 웹 동기화 완료 · 버전 ' + revision + nextStep);
+        void loadPages(activeIssue()).catch(() => {});
+    }, error => {
+        refreshRowControls();
+        throw error;
     });
     state.queue = operation.catch(() => {});
     refreshRowControls();
@@ -492,7 +499,7 @@ function documentHistory(doc) {
 function hasUnuploadedChanges(state) {
     if (state.localRevision !== state.uploadedRevision) return true;
     if (!state.doc.modified) return false;
-    // Some InDesign builds can retain the modified flag after the working copy is saved.
+    // Compare the uploaded snapshot even if the host sets its modified flag only after export.
     return state.uploadedHistory === null || state.uploadedHistory !== documentHistory(state.doc);
 }
 
