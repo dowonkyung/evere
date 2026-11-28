@@ -32,6 +32,9 @@ button:not(:disabled) { cursor: pointer; }
 .viewer-paper-scroll.is-spread { justify-content: center; }
 .viewer-paper-scroll.is-zoomed { justify-content: normal; }
 .viewer-paper-scroll.is-zoomed img { height: calc(100% * var(--zoom, 1)); max-width: none; }
+.viewer-paper-scroll.is-zoomed img { cursor: grab; }
+.viewer-stage.is-panning, .viewer-stage.is-panning img,
+.viewer-stage.is-panning .viewer-hotspots polygon { cursor: grabbing; }
 .viewer-stage iframe { display: block; width: min(100%, 1000px); height: 100%; margin: auto; border: 0; background: white; }
 .viewer-paper-unavailable { display: grid; place-content: center; justify-items: center; gap: 8px; width: min(100%, 70dvh); height: 100%; margin: auto; padding: 20px; background: var(--panel); text-align: center; }
 .viewer-paper-unavailable img { width: 110px; }

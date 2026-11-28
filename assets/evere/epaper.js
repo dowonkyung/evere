@@ -564,6 +564,56 @@ function movePage(step) {
 
 ui('prev').onclick = () => movePage(-1);
 ui('next').onclick = () => movePage(1);
+
+function enablePaperDrag(stage, scroll) {
+    let drag;
+    let suppressClick = false;
+
+    stage.addEventListener('pointerdown', event => {
+        suppressClick = false;
+        if (event.pointerType !== 'mouse' || event.button !== 0) return;
+        if (scroll.hidden || articleViewer.isEditing() || event.target.closest('button, a, iframe')) return;
+        if (scroll.scrollWidth <= scroll.clientWidth && scroll.scrollHeight <= scroll.clientHeight) return;
+        drag = { id: event.pointerId, x: event.clientX, y: event.clientY,
+            left: scroll.scrollLeft, top: scroll.scrollTop, moving: false };
+    });
+    window.addEventListener('pointermove', event => {
+        if (drag?.id !== event.pointerId) return;
+        if (!(event.buttons & 1) || articleViewer.isEditing()) {
+            finishDrag();
+            return;
+        }
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        if (!drag.moving) {
+            if (Math.hypot(dx, dy) < 5) return;
+            drag.moving = suppressClick = true;
+            stage.classList.add('is-panning');
+            stage.setPointerCapture(event.pointerId);
+        }
+        scroll.scrollLeft = drag.left - dx;
+        scroll.scrollTop = drag.top - dy;
+    });
+    function finishDrag(event) {
+        if (!drag || (event?.pointerId != null && event.pointerId !== drag.id)) return;
+        if (stage.hasPointerCapture(drag.id)) stage.releasePointerCapture(drag.id);
+        drag = null;
+        stage.classList.remove('is-panning');
+    }
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    window.addEventListener('blur', finishDrag);
+    for (const type of ['click', 'dblclick']) {
+        stage.addEventListener(type, event => {
+            if (!suppressClick || event.detail === 0) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }, true);
+    }
+}
+
+enablePaperDrag(ui('stage'), ui('image-scroll'));
+
 ui('stage').addEventListener('dblclick', event => {
     if (!current || articleViewer.isEditing() || event.target.closest('button, a')) return;
     event.preventDefault();
