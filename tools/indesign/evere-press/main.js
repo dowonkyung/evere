@@ -100,7 +100,7 @@ function makeIconButton(label, iconName) {
     control.setAttribute('aria-label', label);
     control.setAttribute('title', label);
     const icon = document.createElement('img');
-    icon.src = 'icons/' + iconName + '.svg';
+    icon.setAttribute('src', './icons/' + iconName + '.png');
     icon.setAttribute('alt', '');
     icon.setAttribute('aria-hidden', 'true');
     control.appendChild(icon);
