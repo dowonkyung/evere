@@ -31,7 +31,7 @@ input, select { margin-bottom: 7px; color: inherit; }
 .press-columns { font-weight: 700; }
 .press-panel-actions { display: flex; flex-wrap: wrap; margin-top: 8px; }
 #status { color: inherit; margin: 6px 0 0; }
-.press-button[aria-disabled="true"] { opacity: .48; cursor: default; }
+.press-button[aria-disabled="true"] { opacity: .3; cursor: default; }
 .press-button:not([aria-disabled="true"]):hover { background: rgba(128,128,128,.18); }
 .press-button:focus { border-color: #83a3fb; }
 </style></head><body>
@@ -54,17 +54,4 @@ input, select { margin-bottom: 7px; color: inherit; }
 </div>
 </section>
 <p id="status" role="status"></p>
-<dialog id="close-upload">
-  <h2>변경사항 업로드</h2>
-  <p id="close-upload-text"></p>
-  <div class="close-actions">
-    <button type="button" data-close-choice="cancel">취소</button>
-    <button type="button" data-close-choice="discard">업로드 없이 닫기</button>
-    <button type="button" data-close-choice="upload">업로드하고 닫기</button>
-  </div>
-</dialog>
-<dialog id="close-error-dialog">
-  <p id="close-failure"></p>
-  <button type="button" id="close-error-dismiss">확인</button>
-</dialog>
 <script src="main.js"></script></body></html>
