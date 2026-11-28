@@ -15,7 +15,7 @@
     const series = /^\/series\/articles\/([1-9]\d*)\/?$/.exec(location.pathname);
     const issue = /^\/issue\/articles\/([1-9]\d*)\/?$/.exec(location.pathname);
     const reporter = /^\/reporter\/([1-9]\d*)\/?$/.exec(location.pathname);
-    const epaper = /^\/epaper\/([1-9]\d*)(?:\/([1-9]\d*))?\/?$/.exec(location.pathname);
+    const epaper = /^\/epaper\/(0|[1-9]\d*)(?:\/([1-9]\d*))?\/?$/.exec(location.pathname);
     const route = match || series || issue || reporter || epaper;
     if (route && Number.isSafeInteger(Number(route[1]))) {
       const target = new URL(epaper ? '/epaper/' : reporter ? '/reporter/' : series ? '/series/articles/' : issue ? '/issue/articles/' : '/article/', location.origin);

@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="/assets/evere/article-audio.css?v=1">
   <script type="module" src="/assets/evere/account.js?v=compose-topic-fields-1"></script>
   <link rel="stylesheet" href="/assets/evere/newsroom-press.css?v=press-plan-manage-2">
-  <script type="module" src="/assets/evere/newsroom.js?v=press-plan-manage-2"></script>
+  <script type="module" src="/assets/evere/newsroom.js?v=press-release-1"></script>
 <script type="module" src="/assets/evere/route-init.js?v=wiki-culture-1"></script>
   <link rel="stylesheet" href="/assets/evere/newsroom-workspace.css?v=brand-title-size-1">
 </head>
@@ -346,6 +346,11 @@
             <label>면 <select id="press-page-filter"><option value="">전면</option></select></label>
             <button type="button" id="press-edit-plan" hidden>발행 계획 수정</button>
             <button type="button" id="press-refresh">새로고침</button>
+          </div>
+          <div id="press-release-actions" class="press-controls" hidden>
+            <button type="button" id="press-download-pdf">PDF 출력</button>
+            <button type="button" id="press-publish-edition">지면보기 송출</button>
+            <a id="press-public-edition" target="_blank" rel="noopener" hidden>공개 지면보기</a>
           </div>
           <p id="press-status" role="status"></p>
           <div id="press-gallery" class="press-gallery"></div>

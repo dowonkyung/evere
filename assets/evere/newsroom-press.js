@@ -13,6 +13,11 @@ let issueGeneration = 0;
 let issuePlans = new Map();
 const editionLabel = row => row.is_extra ? '호외' : row.issue + '호';
 let canFinalize = false;
+let releaseBusy = false;
+const releaseActions = byId('release-actions');
+const pdfButton = byId('download-pdf');
+const publishButton = byId('publish-edition');
+const publishedLink = byId('public-edition');
 
 function result(response) {
     if (response.error) throw response.error;
@@ -39,6 +44,8 @@ async function listIssues(preferred = issueSelect.value) {
 
 async function listPages() {
     const request = ++generation;
+    releaseActions.hidden = true;
+    publishedLink.hidden = true;
     const issue = issueSelect.value;
     const edition = issuePlans.get(issue);
     const date = edition?.publication_date;
@@ -118,6 +125,9 @@ async function listPages() {
         group.append(card, finish);
         return group;
     }));
+    releaseActions.hidden = !canFinalize || !edition || pages.length !== edition.page_count ||
+        !pages.every(row => row.preview_path && row.evere_press_work?.finalized_at &&
+            !(Date.parse(row.evere_press_work.expires_at) > Date.now()));
     notify(pages.length ? '' : '등록된 발행 계획이 없습니다.');
 }
 
@@ -261,3 +271,59 @@ deletePlan.addEventListener('click', async () => {
         deletePlan.disabled = editSave.disabled = false;
     }
 });
+
+async function releaseEdition(publish) {
+    const edition = issuePlans.get(issueSelect.value);
+    if (!edition || !canFinalize || releaseActions.hidden || releaseBusy) return;
+    if (publish && !window.confirm(editionLabel(edition) + '의 모든 강판본을 공개 지면보기에 송출할까요?')) return;
+    releaseBusy = pdfButton.disabled = publishButton.disabled = true;
+    notify(publish ? '지면을 송출하는 중입니다.' : 'PDF를 만드는 중입니다.');
+    try {
+        const paths = result(await supabase.rpc('evere_press_finalized_previews', {
+            p_issue: edition.issue, p_publish: publish,
+        }));
+        if (publish) {
+            if (String(edition.issue) === issueSelect.value) {
+                publishedLink.href = '/epaper/?issue=' + edition.issue + '&page=1';
+                publishedLink.hidden = false;
+            }
+            notify('지면보기 송출을 완료했습니다.');
+        } else {
+            await downloadEditionPdf(edition, paths);
+            notify('PDF 출력을 완료했습니다.');
+        }
+    } catch (error) {
+        notify(error.message || '강판본 처리에 실패했습니다.');
+    } finally {
+        releaseBusy = pdfButton.disabled = publishButton.disabled = false;
+    }
+}
+
+async function downloadEditionPdf(edition, paths) {
+    const { PDFDocument } = await import('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm');
+    const bytes = await buildEditionPdf(PDFDocument, paths);
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '이브레-' + editionLabel(edition) + '-' + edition.publication_date + '.pdf';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function buildEditionPdf(PDFDocument, paths) {
+    const pdf = await PDFDocument.create();
+    for (const path of paths) {
+        const blob = result(await store.download(path));
+        const image = await pdf.embedJpg(await blob.arrayBuffer());
+        // InDesign exports each finalized preview at 240 pixels per inch.
+        const width = image.width * 72 / 240;
+        const height = image.height * 72 / 240;
+        const page = pdf.addPage([width, height]);
+        page.drawImage(image, { x: 0, y: 0, width, height });
+    }
+    return pdf.save();
+}
+pdfButton.onclick = () => void releaseEdition(false);
+publishButton.onclick = () => void releaseEdition(true);

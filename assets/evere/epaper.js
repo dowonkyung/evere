@@ -6,6 +6,7 @@ import { setArticleTitle } from './article-label.js';
 const ui = id => document.getElementById('epaper-' + id);
 const issues = new Map();
 const dateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' });
+const editionLabel = (edition, issue) => edition.isExtra ? '호외' : issue + '호';
 const toPath = (issue, page) => '/epaper/' + issue + '/' + page;
 let current;
 let zoom = 1;
@@ -84,8 +85,9 @@ function positiveNumber(value) {
 
 function requestedEdition() {
     const url = new URL(location.href);
-    const parts = /^\/epaper\/([1-9]\d*)(?:\/([1-9]\d*))?\/?$/.exec(url.pathname);
-    return [positiveNumber(parts?.[1] ?? url.searchParams.get('issue')),
+    const parts = /^\/epaper\/(0|[1-9]\d*)(?:\/([1-9]\d*))?\/?$/.exec(url.pathname);
+    const requested = parts?.[1] ?? url.searchParams.get('issue');
+    return [requested === '0' ? 0 : positiveNumber(requested) || null,
         positiveNumber(parts?.[2] ?? url.searchParams.get('page'))];
 }
 
@@ -109,6 +111,24 @@ function sameSiteAsset(value, extension) {
     if (typeof value !== 'string' || !value.startsWith('/epaper/files/')) return '';
     const url = new URL(value, location.origin);
     return url.origin === location.origin && url.pathname.endsWith(extension) ? url.pathname : '';
+}
+
+async function loadPublishedEditions() {
+    const { data, error } = await supabase.from('evere_epaper_publications')
+        .select('issue,publication_date,is_extra,previews');
+    if (error) throw error;
+    const paths = [...new Set(data.flatMap(row => row.previews))];
+    const urls = new Map();
+    for (let offset = 0; offset < paths.length; offset += 100) {
+        const signed = await supabase.storage.from('evere-press').createSignedUrls(paths.slice(offset, offset + 100), 21600);
+        if (signed.error) throw signed.error;
+        for (const item of signed.data || []) if (item.signedUrl) urls.set(item.path, item.signedUrl);
+    }
+    return data.map(row => ({
+        issue: row.issue, date: row.publication_date, isExtra: row.is_extra, pageCount: row.previews.length,
+        publishedPreviews: new Map(row.previews.map((path, index) => [index + 1, urls.get(path)])),
+        pages: [], articles: [],
+    }));
 }
 
 async function loadPrintArticles() {
@@ -295,6 +315,7 @@ function setPageImage(src, label) {
 }
 
 function resolvePreview(edition, page) {
+    if (edition.publishedPreviews) return edition.publishedPreviews.get(page) || '';
     const value = edition.previews?.[page];
     return sameSiteAsset(value, '.png') || sameSiteAsset(value, '.webp');
 }
@@ -352,7 +373,7 @@ function render(issueNumber, pageNumber, updateHistory = '') {
     const path = toPath(issueNumber, requested);
     if (updateHistory && location.pathname !== path) history[updateHistory](null, '', path);
     ui('status').textContent = '';
-    ui('heading').textContent = issueNumber + '호 ' + (nextPage ? page + '·' + nextPage : page) + '면';
+    ui('heading').textContent = editionLabel(edition, issueNumber) + ' ' + (nextPage ? page + '·' + nextPage : page) + '면';
     document.title = ui('heading').textContent + ' | 이브레 지면보기';
     ui('date').textContent = edition.date || '발행호 선택';
     ui('mobile-date').textContent = edition.date || '';
@@ -368,7 +389,7 @@ function render(issueNumber, pageNumber, updateHistory = '') {
     download.hidden = !photo;
     if (photo) {
         download.href = photo;
-        download.download = '이브레-' + issueNumber + '호-' + page + '면.png';
+        download.download = '이브레-' + editionLabel(edition, issueNumber) + '-' + page + '면.png';
     } else {
         download.removeAttribute('href');
     }
@@ -396,7 +417,7 @@ function render(issueNumber, pageNumber, updateHistory = '') {
                 if (!second.hidden && second.getAttribute('src') === nextPhoto) second.classList.add('page-fade');
             }).catch(() => {});
         }
-        ui('second-image').alt = issueNumber + '호 ' + nextPage + '면 원본 지면';
+        ui('second-image').alt = editionLabel(edition, issueNumber) + ' ' + nextPage + '면 원본 지면';
     } else {
         ui('second-image').classList.remove('page-fade');
         ui('second-image').removeAttribute('src');
@@ -415,7 +436,7 @@ function render(issueNumber, pageNumber, updateHistory = '') {
     ui('thumbnail-summary').textContent =
         [edition.date ? displayDate(edition.date) + ' (' + weekday + ')' : '', totalPages + '면'].filter(Boolean).join(' · ');
     setZoom(1);
-    if (photo) setPageImage(photo, issueNumber + '호 ' + page + '면 원본 지면');
+    if (photo) setPageImage(photo, editionLabel(edition, issueNumber) + ' ' + page + '면 원본 지면');
     else {
         imageRequest++;
         ui('stage').classList.remove('page-loaded');
@@ -433,7 +454,8 @@ function render(issueNumber, pageNumber, updateHistory = '') {
         const item = document.createElement('li');
         const pageLabel = String(number).padStart(2, '0') + '면';
         const link = makeLink(issueNumber, number, '', (number === page || number === nextPage) ? 'page' : '');
-        const thumbnail = sameSiteAsset(edition.thumbnails?.[number] || edition.previews?.[number], '.png');
+        const thumbnail = edition.publishedPreviews ? resolvePreview(edition, number) :
+            sameSiteAsset(edition.thumbnails?.[number] || edition.previews?.[number], '.png');
         if (thumbnail) {
             const image = document.createElement('img');
             image.src = thumbnail;
@@ -482,26 +504,28 @@ function render(issueNumber, pageNumber, updateHistory = '') {
 }
 
 async function start() {
-    const [manifest, articles] = await Promise.all([
+    const [manifest, articles, publications] = await Promise.all([
         fetch('/epaper/editions.json?v=prepared-pages-1').then(response => response.ok ? response.json() : null).catch(() => null),
         loadPrintArticles().catch(() => null),
+        loadPublishedEditions().catch(() => []),
         loadSavedRegions().catch(() => {}),
         loadImageRegions().catch(() => {}),
     ]);
     for (const edition of manifest?.editions || []) {
         if (Number.isSafeInteger(edition.issue) && edition.issue > 0) issues.set(edition.issue, { ...edition, articles: [], pages: [] });
     }
+    for (const edition of publications) issues.set(edition.issue, edition);
     for (const article of articles || []) {
         if (!issues.has(article.print_issue)) issues.set(article.print_issue, { articles: [], pages: [] });
         const edition = issues.get(article.print_issue);
         edition.articles.push(article);
         if (article.published_at) {
             const date = dateFormat.format(new Date(article.published_at));
-            if (!edition.date || (!edition.pdf && date < edition.date)) edition.date = date;
+            if (!edition.date || (!edition.pdf && !edition.publishedPreviews && date < edition.date)) edition.date = date;
         }
     }
     for (const edition of issues.values()) {
-        const pages = new Set(edition.articles.map(row => row.print_page).filter(Boolean));
+        const pages = new Set(edition.publishedPreviews ? [] : edition.articles.map(row => row.print_page).filter(Boolean));
         if (Number.isInteger(edition.pageCount) && edition.pageCount > 0 && edition.pageCount <= 300) {
             for (let page = 1; page <= edition.pageCount; page++) pages.add(page);
         }
@@ -510,11 +534,11 @@ async function start() {
     }
     const ordered = [...issues.keys()].sort((a, b) =>
         (issues.get(b).date || '').localeCompare(issues.get(a).date || '') || b - a);
-    defaultIssue = ordered.find(issue => sameSiteAsset(issues.get(issue).pdf, '.pdf')) || ordered[0];
+    defaultIssue = ordered.find(issue => issues.get(issue).publishedPreviews || sameSiteAsset(issues.get(issue).pdf, '.pdf')) || ordered[0];
     ui('editions').replaceChildren(...ordered.map(issue => {
         const edition = issues.get(issue);
         const item = document.createElement('li');
-        const link = makeLink(issue, edition.pages[0], issue + '호');
+        const link = makeLink(issue, edition.pages[0], editionLabel(edition, issue));
         link.dataset.issue = issue;
         if (edition.date) {
             const time = document.createElement('time');
@@ -526,7 +550,7 @@ async function start() {
         return item;
     }));
     const [issue, page] = requestedEdition();
-    render(issue || defaultIssue, page, issue ? 'replaceState' : '');
+    render(issue ?? defaultIssue, page, issue !== null ? 'replaceState' : '');
     if (!articles) ui('status').textContent = '기사 목록을 불러오지 못했습니다.';
 }
 
@@ -561,10 +585,11 @@ ui('dark').onclick = () => {
 };
 ui('download').onclick = async event => {
     const link = ui('download');
-    if (!link.pathname.endsWith('.webp')) return;
+    if (!/\.(webp|jpg)$/i.test(link.pathname)) return;
     event.preventDefault();
     const filename = link.download;
     const image = new Image();
+    image.crossOrigin = 'anonymous';
     image.src = link.href;
     try {
         await image.decode();
@@ -686,6 +711,6 @@ for (const key of ['editions', 'pages']) {
 }
 window.addEventListener('popstate', () => {
     const [issue, page] = requestedEdition();
-    render(issue || defaultIssue, page);
+    render(issue ?? defaultIssue, page);
 });
 void start().catch(() => { ui('status').textContent = '지면을 불러오지 못했습니다.'; });
