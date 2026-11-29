@@ -128,7 +128,7 @@ const maxHomeOpinions = 10;
 
 async function loadOpinion(editorial) {
     const query = () => supabase.from('evere_articles')
-        .select('article_number,title,byline,evere_series(title)')
+        .select('article_number,title,byline,category,evere_series(title)')
         .eq('status', 'published').eq('sector', 'opinion')
         .not('article_number', 'is', null)
         .order('published_at', { ascending: false, nullsFirst: false }).order('id');
@@ -149,7 +149,8 @@ function opinionItem(row, editorial) {
     const text = document.createElement('div');
     const link = document.createElement('a');
     link.href = articlePath(row);
-    const name = editorial ? '사설' : row.evere_series?.title;
+    const sectionLabel = { editorial: '사설', contributions: '기고' }[row.category];
+    const name = sectionLabel || row.evere_series?.title;
     if (name) {
         const label = document.createElement('span');
         label.textContent = name;
