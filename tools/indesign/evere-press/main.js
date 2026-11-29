@@ -1,6 +1,7 @@
 
 const { app, ExportFormat, ExportRangeOrAllPages, JPEGOptionsQuality, JpegColorSpaceEnum, LinkStatus, SaveOptions, LocationOptions } = require('indesign');
 const { storage, pluginManager } = require('uxp');
+const { MeasurementUnits, AutoSizingTypeEnum, AutoSizingReferenceEnum, ColorModel, ColorSpace } = require('indesign');
 const get = id => document.getElementById(id);
 const origin = "https://qikhxlwthbtrwbrhryex.supabase.co";
 const apiKey = "sb_publishable_itD8ySTzc0w6VIrC3XDCHQ_l5E27u0H";
@@ -498,6 +499,74 @@ function addLayoutMenuAction(label, handler) {
     return { item, action };
 }
 
+async function uploadActivePage() {
+    const doc = app.activeDocument;
+    const state = doc?.isValid && documents.get(doc.id);
+    if (!state || state.owner !== session?.user.id) throw new Error('조판 패널에서 편집할 면을 먼저 열어 주세요.');
+    if (state.pending) {
+        report(pageLabel(state.row) + ' 업로드 중…');
+        return;
+    }
+    report(pageLabel(state.row) + ' 업로드 중…');
+    await enqueue(state);
+}
+
+function addOverflowFrame() {
+    const doc = app.activeDocument;
+    const selected = app.selection[0];
+    const frame = selected?.textFramePreferences ? selected : selected?.parentTextFrames?.[0];
+    if (!doc?.isValid || !frame?.isValid || !frame.parentStory?.isValid) {
+        throw new Error('텍스트 프레임을 선택하거나 텍스트 안에 커서를 놓으세요.');
+    }
+    const tail = frame.parentStory.textContainers.at(-1);
+    if (!tail?.isValid || !tail.textFramePreferences || !tail.parentPage?.isValid) {
+        throw new Error('마지막 텍스트 프레임이 지면 위에 있어야 합니다.');
+    }
+    if (!tail.overflows) {
+        report('넘치는 텍스트가 없습니다.');
+        return;
+    }
+    if (tail.rotationAngle || tail.shearAngle) throw new Error('회전되거나 기울어진 프레임의 각도를 먼저 확인해 주세요.');
+
+    const previousUnit = app.scriptPreferences.measurementUnit;
+    let continuation;
+    try {
+        app.scriptPreferences.measurementUnit = MeasurementUnits.POINTS;
+        const [top, left, bottom, right] = tail.geometricBounds;
+        const preferences = tail.textFramePreferences;
+        const inset = preferences.insetSpacing;
+        const [padTop, padLeft, padBottom, padRight] = Array.isArray(inset) ? inset : [inset, inset, inset, inset];
+        const columns = preferences.textColumnCount;
+        const width = (right - left - padLeft - padRight - preferences.textColumnGutter * (columns - 1)) / columns;
+        if (!Number.isFinite(width) || width <= 0) throw new Error('마지막 단 너비를 계산할 수 없습니다.');
+        const x = right - padRight - width;
+        let yellow = doc.colors.itemByName('이브레 넘친 텍스트 노랑');
+        if (!yellow.isValid) {
+            yellow = doc.colors.add({
+                name: '이브레 넘친 텍스트 노랑', model: ColorModel.PROCESS,
+                space: ColorSpace.CMYK, colorValue: [0, 0, 100, 0],
+            });
+        }
+        continuation = tail.parentPage.textFrames.add(tail.itemLayer);
+        continuation.geometricBounds = [bottom, x, bottom + Math.min(bottom - top, 72), x + width];
+        continuation.fillColor = yellow;
+        const next = continuation.textFramePreferences;
+        next.textColumnCount = 1;
+        next.insetSpacing = [padTop, 0, padBottom, 0];
+        next.autoSizingType = AutoSizingTypeEnum.HEIGHT_ONLY;
+        next.autoSizingReferencePoint = AutoSizingReferenceEnum.TOP_LEFT_POINT;
+        next.useNoLineBreaksForAutoSizing = false;
+        tail.nextTextFrame = continuation;
+    } catch (error) {
+        if (continuation?.isValid) continuation.remove();
+        throw error;
+    } finally {
+        app.scriptPreferences.measurementUnit = previousUnit;
+    }
+    app.select(continuation);
+    report(continuation.overflows ? '노란 프레임을 추가했습니다. 남은 넘친 텍스트를 확인해 주세요.' : '넘친 텍스트를 노란 프레임에 연결했습니다.');
+}
+
 function refreshOpenPagesMenu() {
     if (!layoutMenu?.isValid) return;
     try {
@@ -549,6 +618,19 @@ function installLayoutMenu() {
     const existing = resolveItem(layoutMenu.menuItems, [openPanelTitle, '이브레 디지털조판시스템 패널 열기(O)', '패널 열기']);
     if (existing) existing.remove();
     addLayoutMenuAction(openPanelTitle, openPressPanel);
+    for (const [title, handler] of [
+        ['현재 면 업로드(&1)', uploadActivePage],
+        ['넘친 텍스트 프레임 추가(&2)', addOverflowFrame],
+    ]) {
+        const oldAction = resolveItem(app.scriptMenuActions, [title, title.replace('&', '')]);
+        if (oldAction) oldAction.remove();
+        addLayoutMenuAction(title, () => {
+            setTimeout(async () => {
+                try { await handler(); }
+                catch (error) { report(error.message); }
+            }, 0);
+        });
+    }
     refreshOpenPagesMenu();
 }
 
