@@ -1,8 +1,9 @@
+import { publishedPhotoUrls } from './published-photo-urls.js';
 import { articleExcerpt } from './article-excerpt.js?v=1';
 import { supabase } from './supabase.js';
 import { articlePath } from './routes.js?v=wiki-culture-1';
 import { articleCategories, sectors } from './article-taxonomy.js?v=wiki-culture-1';
-import { photoBucket, readPhotoCaption } from './article-content.js?v=caption-1';
+import { readPhotoCaption } from './article-content.js?v=caption-1';
 
 const params = new URLSearchParams(location.search);
 const query = (params.get('query') || '').trim().slice(0, 120);
@@ -209,7 +210,7 @@ async function loadResults() {
     const paths = [...new Set(groups.flatMap(group => group.data.map(article => article.photo_path)).filter(Boolean))];
     const photoUrls = new Map();
     if (paths.length) {
-        const response = await Promise.resolve(photoBucket.createSignedUrls(paths, 3600)).catch(() => null);
+        const response = await Promise.resolve(publishedPhotoUrls(paths)).catch(() => null);
         for (const entry of response?.data || []) {
             if (entry.signedUrl) photoUrls.set(entry.path, entry.signedUrl);
         }

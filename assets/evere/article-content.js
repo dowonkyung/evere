@@ -143,9 +143,9 @@ export function placePhotoImages(body, target, urls) {
         .filter(([key, src]) => src && !placed.has(key)).map(([, src]) => photoImage(src)));
 }
 
-export async function renderPhotos(target, paths, body) {
+export async function renderPhotos(target, paths, body, loadUrls = paths => photoBucket.createSignedUrls(paths, 3600)) {
     target.replaceChildren();
     if (!paths?.length) return;
-    const { data } = await photoBucket.createSignedUrls(paths, 3600);
+    const { data } = await loadUrls(paths);
     placePhotoImages(body, target, new Map((data || []).map(({ path, signedUrl }) => [path, signedUrl])));
 }

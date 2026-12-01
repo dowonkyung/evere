@@ -1,9 +1,10 @@
+import { publishedPhotoUrls } from './published-photo-urls.js';
 import { mountArticleAudio } from './article-audio-player.js?v=1';
 import { showReporterCards } from './reporter-cards.js?v=reporter-links-1';
 import { collectionButton } from './reader-collections.js';
 import { articlePageTitle, setArticleTitle } from './article-label.js';
 import { articlePath, articleNumberFromURL } from './routes.js?v=wiki-culture-1';
-import { renderBody, renderPhotos, photoBucket } from './article-content.js?v=paragraph-breaks-2';
+import { renderBody, renderPhotos } from './article-content.js?v=photo-cache-1';
 import { seriesFor, seriesLink } from './series.js?v=numbered-link-1';
 import { supabase } from './supabase.js';
 import { articleCategories, sectors } from './article-taxonomy.js?v=wiki-culture-1';
@@ -162,7 +163,7 @@ async function showTopArticles() {
     related.hidden = false;
     const paths = [...new Set(links.map(({ path }) => path).filter(Boolean))];
     if (!paths.length) return;
-    const { data } = await photoBucket.createSignedUrls(paths, 3600);
+    const { data } = await publishedPhotoUrls(paths);
     const urls = new Map((data || []).map(({ path, signedUrl }) => [path, signedUrl]));
     for (const { link, path } of links) {
         if (!urls.get(path)) continue;
@@ -511,7 +512,7 @@ async function render() {
         if (paragraph.textContent.trim() || paragraph.querySelector('figure[data-photo]')) break;
         paragraph.remove();
     }
-    void renderPhotos(ui('article-photos'), data.photo_paths, body).catch(() => {});
+    void renderPhotos(ui('article-photos'), data.photo_paths, body, publishedPhotoUrls).catch(() => {});
     const firstPublished = data.first_published_at || data.published_at;
     if (firstPublished) {
         const writeTime = (time, label, value) => {

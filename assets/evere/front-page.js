@@ -1,9 +1,9 @@
+import { publishedPhotoUrls } from './published-photo-urls.js';
 import { articleExcerpt } from './article-excerpt.js?v=1';
 import { loadBottomLinks } from './home-bottom-links.js';
 import { setArticleTitle } from './article-label.js';
 import { articlePath } from './routes.js?v=routes-1';
 import { supabase } from './supabase.js';
-import { photoBucket } from './article-content.js?v=inline-1';
 
 const head = document.querySelector('[data-home-articles]');
 const primary = head.querySelector('[data-home-primary]');
@@ -107,7 +107,7 @@ async function renderArticles() {
 
     const paths = [...new Set(images.map(({ path }) => path).filter(Boolean))];
     if (!paths.length) return;
-    const { data } = await photoBucket.createSignedUrls(paths, 3600);
+    const { data } = await publishedPhotoUrls(paths);
     const urls = new Map((data || []).map(({ path, signedUrl }) => [path, signedUrl]));
     for (const { image, path } of images) {
         const url = urls.get(path);
