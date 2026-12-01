@@ -1,4 +1,4 @@
-import { publishedPhotoUrls } from './published-photo-urls.js';
+import { publishedPhotoUrls, publicAvatarUrls } from './published-photo-urls.js?v=avatar-cache-1';
 import { articleExcerpt } from './article-excerpt.js?v=1';
 import { loadBottomLinks } from './home-bottom-links.js';
 import { setArticleTitle } from './article-label.js';
@@ -172,9 +172,8 @@ async function renderOpinion() {
     scheduleTitleCheck();
 
     const paths = [...new Set(entries.map(({ avatarPath }) => avatarPath).filter(Boolean))];
-    const bucket = supabase.storage.from('evere-avatars');
     for (let offset = 0; offset < paths.length; offset += 100) {
-        const { data } = await bucket.createSignedUrls(paths.slice(offset, offset + 100), 3600);
+        const { data } = await publicAvatarUrls(paths.slice(offset, offset + 100));
         const urls = new Map((data || []).map(({ path, signedUrl }) => [path, signedUrl]));
         for (const { item, article, avatarPath } of entries) {
             const url = urls.get(avatarPath);

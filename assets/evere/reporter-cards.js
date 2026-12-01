@@ -1,3 +1,4 @@
+import { publicAvatarUrls } from './published-photo-urls.js?v=avatar-cache-1';
 import { supabase } from './supabase.js';
 import { collectionButton } from './reader-collections.js';
 
@@ -81,7 +82,7 @@ export async function showReporterCards(data) {
     if (data.length > 1) configureArrows(section, list);
     else list.removeAttribute('tabindex');
     if (!photos.size) return;
-    const response = await supabase.storage.from('evere-avatars').createSignedUrls([...photos.keys()], 3600);
+    const response = await publicAvatarUrls([...photos.keys()]);
     for (const { path, signedUrl } of response.data || []) {
         const avatar = photos.get(path);
         if (!avatar || !signedUrl) continue;

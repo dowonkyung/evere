@@ -175,8 +175,8 @@ async function refreshMembers() {
     compose.setMember(member, members);
     const admin = member.role === 'owner';
     ui('membership-admin').hidden = !admin;
-    if (admin) void renderMemberTable().catch(() => memberTableMessage('회원 목록을 불러오지 못했습니다.'));
-    else ui('member-rows').replaceChildren();
+    if (admin && location.hash === '#members') void loadMemberView();
+    else if (!admin) ui('member-rows').replaceChildren();
 }
 
 const memberDate = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Seoul' });
@@ -256,6 +256,14 @@ async function editMember(entry) {
         if (request === memberProfileRequest && ui('member-dialog').open) {
             status.textContent = getError(error);
         }
+    }
+}
+
+async function loadMemberView() {
+    try {
+        await renderMemberTable();
+    } catch {
+        memberTableMessage('회원 목록을 불러오지 못했습니다.');
     }
 }
 
@@ -646,7 +654,7 @@ async function refresh() {
         if (ui('profile-settings').tagName !== 'DETAILS') void loadProfile().catch((error) => message(getError(error), true));
         if (headerAvatar) void loadAvatar(member.id).catch(() => {});
         if (editorWindow) await openArticle(editorId);
-        else if (articleForm) await loadArticles();
+        else if (articleForm && location.hash === '#review') await loadArticles();
     } else {
         if (memberForm) {
             memberTableRequest++;
@@ -791,7 +799,7 @@ if (articleForm && memberForm) {
         search.elements.keyword.focus();
     }));
     articleChanges?.addEventListener('message', ({ data }) => {
-        if (data === 'changed' && !editorWindow && member && member.role !== 'citizen') {
+        if (data === 'changed' && !editorWindow && member && member.role !== 'citizen' && location.hash === '#review') {
             loadArticles().catch(error => message(getError(error), true));
         }
     });
@@ -949,7 +957,9 @@ if (articleForm && memberForm) {
         message(state === 'draft' ? '작성중으로 저장했습니다.' : '기사 승인을 요청했습니다.');
     }));
     window.addEventListener('hashchange', () => {
-        if (!member || location.hash !== '#review') return;
+        if (!member || editorWindow) return;
+        if (location.hash === '#members' && member.role === 'owner') void loadMemberView();
+        if (location.hash !== '#review') return;
         articleOffset = 0;
         loadArticles().catch((error) => message(getError(error), true));
     });
