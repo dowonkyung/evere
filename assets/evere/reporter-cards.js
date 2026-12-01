@@ -1,4 +1,4 @@
-import { publicAvatarUrls } from './published-photo-urls.js?v=avatar-cache-1';
+import { publicAvatarUrls } from './published-photo-urls.js?v=stable-photo-1';
 import { supabase } from './supabase.js';
 import { collectionButton } from './reader-collections.js';
 

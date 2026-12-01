@@ -1,4 +1,4 @@
-import { publishedPhotoUrls, publicAvatarUrls } from './published-photo-urls.js?v=avatar-cache-1';
+import { publishedPhotoUrls, publicAvatarUrls } from './published-photo-urls.js?v=stable-photo-1';
 import { articleExcerpt } from './article-excerpt.js?v=1';
 import { loadBottomLinks } from './home-bottom-links.js';
 import { setArticleTitle } from './article-label.js';

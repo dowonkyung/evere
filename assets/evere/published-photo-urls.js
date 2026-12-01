@@ -63,5 +63,14 @@ function signedUrlCache(bucketName, storageKey, lifetime) {
     };
 }
 
-export const publishedPhotoUrls = signedUrlCache('evere-article-photos', 'evere:published-photo-urls:v1', 3600);
+const publicPhotoEndpoint = 'https://qikhxlwthbtrwbrhryex.supabase.co/functions/v1/evere-public-photo/';
+const photoPath = /^[a-f0-9-]{36}\/[a-f0-9-]{36}\.(?:jpg|jpeg|png|webp|gif|avif)$/i;
+
+export function publishedPhotoUrls(paths) {
+    return {
+        data: [...new Set(paths)].filter(path => typeof path === 'string' && photoPath.test(path))
+            .map(path => ({ path, signedUrl: publicPhotoEndpoint + path.split('/').map(encodeURIComponent).join('/') })),
+        error: null,
+    };
+}
 export const publicAvatarUrls = signedUrlCache('evere-avatars', 'evere:public-avatar-urls:v1', 600);

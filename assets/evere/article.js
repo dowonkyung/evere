@@ -1,6 +1,6 @@
-import { publishedPhotoUrls } from './published-photo-urls.js?v=avatar-cache-1';
+import { publishedPhotoUrls } from './published-photo-urls.js?v=stable-photo-1';
 import { mountArticleAudio } from './article-audio-player.js?v=1';
-import { showReporterCards } from './reporter-cards.js?v=avatar-cache-1';
+import { showReporterCards } from './reporter-cards.js?v=stable-photo-1';
 import { collectionButton } from './reader-collections.js';
 import { articlePageTitle, setArticleTitle } from './article-label.js';
 import { articlePath, articleNumberFromURL } from './routes.js?v=wiki-culture-1';

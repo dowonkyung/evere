@@ -1,4 +1,4 @@
-import { publishedPhotoUrls } from './published-photo-urls.js';
+import { publishedPhotoUrls } from './published-photo-urls.js?v=stable-photo-1';
 import { articleExcerpt } from './article-excerpt.js?v=1';
 import { supabase } from './supabase.js';
 import { articlePath } from './routes.js?v=wiki-culture-1';
